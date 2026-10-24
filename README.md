@@ -167,8 +167,9 @@ npm run deploy          # production
 npm run deploy:preview  # preview deployment
 ```
 
-The scripts use `npx vercel@65`, so the CLI does not need to be installed
-globally. Production: <https://defisheye.vercel.app>
+The scripts use the Vercel CLI from `devDependencies`, so it does not need to be
+installed globally and works offline once `npm install` has run. Production:
+<https://defisheye.vercel.app>
 
 ## PM2 (optional)
 

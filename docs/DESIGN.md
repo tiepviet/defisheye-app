@@ -90,11 +90,14 @@ intent events.
 
 | Component | Responsibilities | Emits |
 | --- | --- | --- |
-| `App.vue` | View state machine, selected settings, calibration keyed by lens type | — |
-| `ViewerSettingsPopup.vue` | Collects lens type, media type, URL/local file; validates; infers media type from a chosen file | `confirm`, `cancel` |
-| `LensSettings.vue` | Loads a still frame, hosts the Konva stage, fits/clamps circle(s), normalizes coordinates | `apply`, `close` |
-| `MediaPlayer.vue` | Creates the renderer/scene/camera, loads media, rewrites UVs, runs controls and the render loop, disposes everything | `close` |
+| `App.vue` | Library view, settings drawer, player/calibration routing, persisted preferences | — |
+| `ViewerSettingsPopup.vue` | Drawer that collects lens type, media type, URL/local file; validates; traps focus | `confirm`, `cancel` |
+| `LensSettings.vue` | Konva workspace, auto-detection, draggable/resizable circles, numeric fields | `apply`, `close` |
+| `MediaPlayer.vue` | Three.js scene, media pipeline, player chrome, timeline, fullscreen, screenshot, roll, cleanup | `close`, `retry` |
+| `AppIcon.vue` | Inline SVG icon set (no emoji, no icon dependency) | — |
 | `lib/projection.js` | Pure functions: `fisheyeUV`, `dualFisheyeUV`, `normalizeCircle`, defaults | — |
+| `lib/detectCircles.js` | Pure circle detector over ImageData | — |
+| `lib/storage.js` | `localStorage` preferences (`loadPrefs`, `savePrefs`, `clearPrefs`) | — |
 
 ### 3.3 Data model
 
@@ -459,6 +462,11 @@ strings cannot inject markup.
 | Dual seam | `z = 0` maps to each disk rim; the back lens `u` axis is mirrored |
 | Dual image up | World `+Y` maps to the top of both disks |
 | Dual radial scaling | A 45° polar angle yields half the disk radius |
+| Detector: dual frame | Finds two disks within 2 px of center/radius |
+| Detector: off-center | Finds a single off-center disk |
+| Detector: black frame | Returns no circles |
+| Detector: inscribed disk | Handles a disk touching the frame edge |
+| Detector: one empty half | Returns only the detected disk, with the correct region |
 
 ### 10.2 Test fixtures
 
@@ -534,8 +542,10 @@ paths were incomplete or broken. The following issues were found and fixed:
 
 ## 12. Known limitations
 
-- State is memory-only: a reload loses settings, calibration, and roll.
-- Calibration is manual; there is no automatic circle detection.
+- Local file blobs cannot be restored after a reload; remote URLs, calibration,
+  roll, and lens choice are restored.
+- Auto-detection assumes a dark lens border; bright content at the frame edge
+  may need manual adjustment.
 - The single-fisheye mode expects a full 360°×180° disk; separate per-lens 180°
   files must be combined into a 2:1 image or video first (see `temp/`).
 - The calibration canvas is sized once on image load and does not re-layout on
@@ -543,20 +553,18 @@ paths were incomplete or broken. The following issues were found and fixed:
 - The dual-fisheye mapping assumes front/back lenses with the second disk
   mirrored horizontally and the same up direction; a different mounting
   convention needs the Roll control or pre-rotated input.
-- The settings modal has no focus trap or Escape handler.
 - No WebXR or device-orientation support.
 - HLS playback depends on browser codec support; no transcoding.
 
 ## 13. Roadmap
 
-1. Persist settings, calibration, and roll (localStorage or URL parameters).
-2. Automatic lens-circle detection from a still frame.
-3. Automatic horizon detection to pre-fill the Roll control.
-4. Live calibration preview (split view of the source and the projected result).
-5. Responsive calibration stage with drag-and-drop upload.
-6. Lazy-load the calibration view to split Konva out of the main bundle.
+1. Automatic horizon detection to pre-fill the Roll control.
+2. Live calibration preview (split view of the source and the projected result).
+3. Responsive calibration canvas that re-fits on window resize.
+4. Lazy-load the calibration view to split Konva out of the main bundle.
+5. Restore local files across reloads with the File System Access API.
+6. Shareable session URLs (source, lens, calibration, roll).
 7. WebXR and device-orientation navigation.
-8. Screenshot/export of the current view.
 
 ## 14. Design decisions
 
@@ -573,3 +581,123 @@ paths were incomplete or broken. The following issues were found and fixed:
 | Hidden video element in the DOM | Required for reliable inline playback on iOS while the canvas stays visible |
 | Node's built-in test runner | Zero dependencies; the tested logic is plain ESM |
 | Tailwind utilities inline | No component library or design-system layer is needed for a two-screen app |
+
+---
+
+## 15. v2 interface and tooling
+
+### 15.1 Design language
+
+The app is a dark, local-first studio rather than a light marketing page. The
+palette keeps media content dominant and reserves colour for state:
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--bg` | `#07090c` | Page background |
+| `--surface` | `#0d1117` | Panels and drawers |
+| `--text` | `#f3f6fa` | Primary text |
+| `--muted` | `#93a0b4` | Secondary text |
+| `--accent` | `#22d3ee` | Primary actions, focus, calibrated state |
+| `--amber` | `#fbbf24` | Warnings and unsaved hints |
+| `--danger` | `#f87171` | Errors and destructive actions |
+| Radius | `18px` panels / `10px` controls | Consistent depth |
+| Type | Inter + JetBrains Mono | UI / numeric readouts |
+
+Layouts:
+
+- **Library**: hero + drop zone on the left, session and shortcut panels on the
+  right. The drop zone is a real keyboard-operable button.
+- **Settings drawer**: a right-side modal with three numbered sections (lens,
+  media type, source), a sticky footer, a focus trap, and Escape to cancel.
+- **Player**: full-bleed canvas with a top source chip and a bottom dock. The
+  chrome fades out after 2.8 s of playback and returns on pointer or key
+  activity; it stays visible while paused or while the shortcut dialog is open.
+- **Calibration**: sticky toolbar, canvas, and a 330 px inspector with numeric
+  X/Y/R fields. Numeric fields provide a non-drag alternative to resizing.
+
+Motion is limited to 180–300 ms transitions and is disabled under
+`prefers-reduced-motion`. Every icon button has an `aria-label`; the settings
+drawer traps focus; the help dialog focuses its close button; focus rings are
+never removed.
+
+### 15.2 Persistence
+
+`src/lib/storage.js` stores one JSON object under `defisheye:prefs:v1`:
+
+```js
+{
+  settings: { mediaSource, mediaType, lensType, sourceName },
+  calibration: { lensType, circles: [{ x, y, rx, ry }] },
+  roll: number
+}
+```
+
+`mediaSource` is persisted only for `http(s)` URLs. Blob URLs are deliberately
+excluded: they are scoped to the page session and cannot survive a reload. The
+settings drawer transfers ownership of a blob URL to `App` on confirm; `App`
+revokes the previous blob when settings change; the calibration tool revokes its
+own object URL on replace and unmount.
+
+### 15.3 Circle auto-detection
+
+`src/lib/detectCircles.js` is a pure function over
+`{ data, width, height }`. For each half of a dual frame (or the whole frame for
+a single lens):
+
+1. Threshold luminance at `12` to separate the lens disk from the black frame.
+2. Compute the bounding box of all bright pixels.
+3. Radius = half the shorter box side; centre = box centre.
+4. Confidence = `min(boxWidth, boxHeight) / max(boxWidth, boxHeight)`.
+5. Reject boxes that are too small or larger than 62% of the region.
+
+A bounding box is used instead of a least-squares circle fit because fisheye
+disks usually touch the frame edge; the clipped straight edges bias a circle
+fit outward (observed: r=1043 instead of 960 on a 1920×960 test frame). The box
+is exact for a circular disk and degrades gracefully for an ellipse.
+
+The image is downscaled to at most 720 px before detection; the returned
+coordinates are converted back to source pixels. Each result carries a `region`
+index so a failed half never shifts the other circle.
+
+Detection runs automatically when an image is loaded without saved circles. The
+toolbar button re-runs it on demand. In the real fixtures it recovers
+`x=960, y=960, r=960` and `x≈2877, y=960, r=960` on a 3840×1920 frame.
+
+### 15.4 Player tooling
+
+- **Timeline**: `timeupdate` drives `currentTime`; the range input seeks by
+  assigning `video.currentTime`. Live streams show a LIVE chip instead.
+- **Audio**: video starts muted for autoplay compliance; the mute button
+  toggles the element and exposes `aria-pressed`.
+- **Fullscreen**: `requestFullscreen` on the player container; Escape is left to
+  the browser when fullscreen is active.
+- **Screenshot**: render the current frame, then `canvas.toBlob()` and download
+  `defisheye-<timestamp>.png`. A toast confirms the save.
+- **Visibility**: the RAF loop is cancelled when the tab is hidden and resumed
+  when it becomes visible again.
+- **Chrome**: a timer hides the top/bottom chrome while playing; pointer moves,
+  key presses, pauses, and the help dialog keep it visible.
+
+### 15.5 Deployment
+
+`vercel.json` selects the Vite framework, runs `npm run build`, and publishes
+`dist/web`. The project is deployed as `defisheye`:
+
+```bash
+npx vercel deploy --prod --yes --project defisheye
+```
+
+Production URL: <https://defisheye.vercel.app>
+
+### 15.6 v2 verification
+
+Checked in a real browser with the `temp/` fixtures:
+
+- Library, settings drawer, player, and calibration layouts at 1512×800.
+- Image source via URL and via the local file picker.
+- Video playback, pause, seek, mute, and auto-hiding chrome.
+- Screenshot toast and download.
+- Help dialog via `?`, Escape closes it without leaving the player.
+- Auto-detect on 3840×1920 and 1920×960 frames, numeric edits, and Apply.
+- Reload restores the remote source and calibration (`Resume viewer`).
+- No console errors or warnings in any of the flows.

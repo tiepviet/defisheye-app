@@ -1,0 +1,9 @@
+temp
+node_modules
+dist
+.playwright-mcp
+.vercel
+docs
+tests
+CLAUDE.md
+.claude

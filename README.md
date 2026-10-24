@@ -1,41 +1,44 @@
-# Defisheye 360 Viewer
+# Defisheye Studio
 
-A browser-based viewer that reprojects fisheye and dual-fisheye footage onto a
-WebGL sphere in real time. Point it at an image, a video file, or an HLS live
-stream, optionally calibrate the lens, and look around with the mouse, touch,
-or keyboard. Everything runs client-side — no upload and no server-side
-processing.
+A local-first, browser-based studio for 360° footage shot with fisheye and
+dual-fisheye lenses. Load an image, a video, or an HLS live stream, calibrate
+the lens, and reproject it onto an interactive WebGL sphere. Nothing is uploaded
+— all decoding, calibration, and rendering happen on your machine.
 
 ## Features
 
 - **Three lens modes**: equirectangular (360°), full-sphere fisheye, and
-  dual-fisheye (two hemisphere disks).
-- **Media sources**: images, local or remote video files, and HLS live streams
+  dual-fisheye (front + back disks).
+- **Media sources**: images, local or remote video, and HLS live streams
   (native playback where supported, `hls.js` otherwise).
-- **Interactive navigation**: drag to look, wheel or pinch to zoom
-  (FOV 45°–120°), arrow keys to rotate, a roll slider for cameras mounted at an
-  angle, and one-click view reset.
-- **Lens calibration tool**: fit one or two circles on a still frame, see the
-  normalized parameters live, and apply them to the viewer.
-- **Source picker**: paste a URL or choose a local file.
-- **Robust lifecycle**: loading state, actionable error messages, and full
-  WebGL/listener cleanup when leaving the viewer.
+- **Drag & drop** anywhere on the home screen, or browse for a file.
+- **Lens calibration** with automatic circle detection, draggable handles, and
+  exact numeric inputs.
+- **Player controls**: play/pause, seek timeline, mute, FOV zoom, roll
+  correction, fullscreen, and a PNG screenshot button.
+- **Keyboard shortcuts** with an in-app reference (`?`).
+- **Persistence**: lens choice, remote source, calibration, and roll are
+  restored after a reload.
+- **Immersive chrome**: controls fade out while the media plays and return on
+  pointer or keyboard activity.
+- **Local-first**: no uploads, no accounts, no server-side processing.
 
 ## Tech stack
 
-| Layer | Library |
+| Layer | Library / approach |
 | --- | --- |
-| UI | Vue 3 (Options API) + Tailwind CSS 3 |
+| UI | Vue 3 (Options API), Tailwind CSS 3, Inter + JetBrains Mono |
 | Build | Vite 5 |
 | Rendering | Three.js (`WebGLRenderer`, `SphereGeometry`, `VideoTexture`) |
 | Controls | `OrbitControls` + custom FOV zoom |
 | Live streams | `hls.js` with native HLS fallback |
-| Calibration | Konva (stage, circle, transformer) |
+| Calibration | Konva + a pure-JS circle detector |
+| Persistence | `localStorage` |
 | Tests | Node.js built-in test runner |
 
 ## Getting started
 
-Requirements: Node.js 18 or newer (Node 20+ recommended) and npm.
+Requirements: Node.js 18+ (Node 20 recommended) and npm.
 
 ```bash
 npm install
@@ -46,31 +49,37 @@ Production build:
 
 ```bash
 npm run build      # output in dist/web
-npm run preview    # serve the production build locally
+npm run preview
 ```
 
 ## Usage
 
-1. Open the app and click **Viewer settings**.
-2. Choose a **lens type**, a **media type**, and provide a **media URL** or pick
-   a file from your computer.
-3. Click **Start**. The viewer opens in full screen.
-4. Use the mouse, touch, or arrow keys to look around, and scroll or pinch to
-   zoom.
-5. If the source was shot with the camera mounted sideways, drag the **Roll**
-   slider until the horizon is level.
-6. **← Back** returns to the menu. **Resume viewer** opens the last source
-   again.
+1. Drop an image/video on the home screen, or click **Open viewer**.
+2. In the settings drawer choose a **lens type**, a **media type**, and a URL
+   or local file. Click **Start viewer**.
+3. Drag to look, scroll or pinch to zoom, and use the bottom dock for playback,
+   roll, fullscreen, and screenshots. The chrome hides while playing; move the
+   pointer to bring it back.
+4. **← Back** returns to the library. The session is restored on reload when
+   the source is a remote URL.
 
-Optional: click **Lens calibration** first to fit the lens circles on a still
-frame. Calibration is stored in memory and applied only when the selected lens
-type matches.
+### Keyboard shortcuts
+
+| Action | Keys |
+| --- | --- |
+| Look around | Drag / arrow keys |
+| Zoom | Scroll / pinch |
+| Play / pause | `Space` |
+| Fullscreen | `F` |
+| Reset view | `R` |
+| Screenshot | `S` |
+| Shortcut reference | `?` / `H` |
+| Back to library | `Esc` |
 
 ### Remote sources and CORS
 
-Images and videos are uploaded to the GPU as textures. Remote URLs must
-therefore be served with permissive CORS headers (for example
-`Access-Control-Allow-Origin: *`). Same-origin assets and local files work
+Images and videos are uploaded to the GPU as textures, so remote URLs must be
+served with permissive CORS headers. Local files and same-origin assets work
 without extra configuration. HLS streams must also be CORS-enabled.
 
 ## Lens types
@@ -81,24 +90,21 @@ without extra configuration. HLS streams must also be CORS-enabled.
 | `fisheye` | One disk containing the full sphere (360°×180°) | +Y pole at the disk center, −Y pole on the rim. |
 | `dualfisheye` | Two hemisphere disks side by side | Left disk = front hemisphere, right disk = back hemisphere. The right disk is sampled mirrored to match the rotated rear lens. |
 
-The projection formulas and the exact sampling conventions are documented in
+The projection formulas and sampling conventions are documented in
 [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Lens calibration
 
-1. Click **Lens calibration**.
-2. Choose an image (a still frame from the camera works best).
-3. Keep **Dual fisheye (two circles)** checked for 2:1 dual-fisheye footage,
-   or clear it for a single full-sphere fisheye image.
-4. Drag each circle over the lens disk and resize it with the corner anchors.
-   The panel below shows the center and radius in image pixels as well as the
-   normalized values.
-5. Click **Apply**.
+1. Click **Calibrate lens** on the home screen.
+2. Choose a still frame (or drop one on the canvas).
+3. **Auto-detect** finds the lens disk from the dark frame; use the corner
+   handles or the X/Y/R fields to fine-tune it.
+4. Keep **Dual lens** for 2:1 footage or switch to **Single lens** for a
+   full-sphere fisheye image.
+5. Click **Apply calibration**.
 
-The calibration is stored as normalized circles
-(`{ x, y, rx, ry }`, image space, `y` grows down). It is applied only when the
-lens type selected in **Viewer settings** matches the mode used during
-calibration; otherwise the built-in defaults are used.
+Calibration is stored per lens type and reused by the player. A calibration
+made for one lens type is ignored by another.
 
 ## Project structure
 
@@ -109,21 +115,26 @@ calibration; otherwise the built-in defaults are used.
 ├── vite.config.js
 ├── tailwind.config.js
 ├── postcss.config.js
-├── ecosystem.config.cjs          # PM2 service definition
+├── vercel.json                 # Vite build + dist/web output
+├── ecosystem.config.cjs        # optional PM2 service
 ├── src
 │   ├── main.js
-│   ├── App.vue                   # menu / player / calibration state machine
-│   ├── style.scss
+│   ├── App.vue                 # library, settings, player, calibration state
+│   ├── style.scss              # design tokens and shared primitives
 │   ├── components
-│   │   ├── MediaPlayer.vue       # Three.js scene, media pipeline, controls
-│   │   ├── LensSettings.vue      # Konva-based circle calibration
+│   │   ├── AppIcon.vue         # inline SVG icon set
+│   │   ├── MediaPlayer.vue     # Three.js scene, media, player chrome
+│   │   ├── LensSettings.vue    # Konva calibration workspace
 │   │   └── ViewerSettingsPopup.vue
 │   └── lib
-│       └── projection.js         # pure UV projection math
+│       ├── projection.js       # pure UV projection math
+│       ├── detectCircles.js    # pure circle detection
+│       └── storage.js          # localStorage preferences
 ├── tests
-│   └── projection.test.mjs
+│   ├── projection.test.mjs
+│   └── detectCircles.test.mjs
 └── docs
-    └── DESIGN.md                 # design analysis and technical reference
+    └── DESIGN.md
 ```
 
 ## Scripts
@@ -135,49 +146,48 @@ calibration; otherwise the built-in defaults are used.
 | `npm run preview` | Preview the production build |
 | `npm test` | Run the unit tests with `node --test` |
 
-## PM2 (optional)
-
-`ecosystem.config.cjs` runs the Vite dev server as a PM2 process named
-`defisheye-3000`.
-
-```bash
-pm2 start ecosystem.config.cjs && pm2 save   # first time
-pm2 start all                                # after the first time
-pm2 stop all / pm2 restart all
-pm2 start defisheye-3000 / pm2 stop defisheye-3000
-pm2 logs / pm2 status / pm2 monit
-pm2 resurrect                                # restore the saved process list
-```
-
-The PM2 environment sets `BROWSER=none` so `server.open` in `vite.config.js`
-does not spawn a browser tab on every restart.
-
 ## Testing
 
 ```bash
 npm test
 ```
 
-The unit tests cover the projection math (pole/seam mapping, normalized circle
-conversion, and radial scaling). Media fixtures are not committed: keep local
-test footage in `temp/` (git-ignored) and load it through the file picker. A
-manual regression checklist and a description of the fixtures used during
-development live in [docs/DESIGN.md](docs/DESIGN.md#10-testing).
+13 unit tests cover the projection math (poles, seam, radial scaling, circle
+normalization) and the circle detector (single/dual disks, clipped borders,
+empty frames). Keep local media fixtures in `temp/` (git-ignored) and load them
+through the picker; see the fixture table in
+[docs/DESIGN.md](docs/DESIGN.md#10-testing).
+
+## Deploy
+
+The repository ships with `vercel.json` (Vite, `dist/web`):
+
+```bash
+npx vercel deploy --prod --yes --project defisheye
+```
+
+Production: <https://defisheye.vercel.app>
+
+## PM2 (optional)
+
+```bash
+pm2 start ecosystem.config.cjs && pm2 save
+pm2 start all
+pm2 stop all / pm2 restart all
+pm2 logs / pm2 status / pm2 monit
+```
 
 ## Known limitations
 
-- Settings, calibration, and roll are kept in memory; reloading the page resets
-  them.
-- Lens circles are fitted manually — there is no automatic detection.
+- Local file blobs cannot be restored after a reload; remote URLs and
+  calibration are restored.
+- Auto-detection assumes a dark lens border; adjust the circles manually when
+  the frame has bright content at the edges.
+- The calibration canvas is sized on image load and does not re-layout on
+  window resize.
 - The single-fisheye mode expects a full 360°×180° disk; per-lens 180° files
   must be combined into a 2:1 source first.
-- The calibration canvas does not re-layout on window resize.
 - No WebXR or device-orientation support.
-
-## Documentation
-
-See [docs/DESIGN.md](docs/DESIGN.md) for the architecture, projection math,
-data flow, error handling, test plan, and design decisions.
 
 ## License
 

@@ -160,13 +160,15 @@ through the picker; see the fixture table in
 
 ## Deploy
 
-The repository ships with `vercel.json` (Vite, `dist/web`):
+The repository ships with `vercel.json` (Vite, `dist/web`) and package scripts:
 
 ```bash
-npx vercel deploy --prod --yes --project defisheye
+npm run deploy          # production
+npm run deploy:preview  # preview deployment
 ```
 
-Production: <https://defisheye.vercel.app>
+The scripts use `npx vercel@65`, so the CLI does not need to be installed
+globally. Production: <https://defisheye.vercel.app>
 
 ## PM2 (optional)
 

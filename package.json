@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "npx --yes vercel@65 deploy --prod --yes --project defisheye --create-if-missing",
+    "deploy:preview": "npx --yes vercel@65 deploy --yes --project defisheye --create-if-missing"
   },
   "dependencies": {
     "hls.js": "^1.5.8",

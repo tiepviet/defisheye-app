@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  checks: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # On a PR, diff only the new push when the previous head already passed.
+          base="${PR_BASE:-$BEFORE}"
+          if [ -n "$PR_BASE" ] && [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BEFORE/check-runs" \
+              --jq '[.check_runs[] | select(.name == "Test and build")][0].conclusion' || true)
+            case "$result" in success|skipped) base="$BEFORE" ;; esac
+          fi
+
+          code=true
+          if git cat-file -e "$base^{commit}" 2>/dev/null; then
+            files=$(git diff --name-only "$base...$HEAD")
+            echo "$files"
+            echo "$files" | grep -qvE '^docs/|\.md$|^LICENSE$|^$' || code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test and build
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm audit --audit-level=high

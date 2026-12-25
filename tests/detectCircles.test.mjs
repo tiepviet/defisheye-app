@@ -85,3 +85,17 @@ test("keeps the detected disk when the other half is empty", () => {
   assert.equal(circles.length, 1);
   near(circles[0].x, 60, 3, "x");
 });
+
+test("ignores isolated bright pixels outside the disk", () => {
+  const image = makeImage(240, 240, ({ fillCircle }) => {
+    fillCircle(120, 120, 80, 180);
+    fillCircle(4, 6, 1, 255);
+    fillCircle(235, 230, 0, 255);
+  });
+
+  const [circle] = detectCircles(image, { count: 1 });
+  assert.ok(circle);
+  near(circle.x, 120, 3, "x");
+  near(circle.y, 120, 3, "y");
+  near(circle.r, 80, 3, "r");
+});

@@ -77,7 +77,7 @@
             <h3 class="mb-2 text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
               <span class="mr-2 font-mono text-cyan-300/70">02</span> Media type
             </h3>
-            <div class="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Media type">
+            <div class="grid grid-cols-3 gap-2" role="group" aria-label="Media type">
               <button
                 v-for="option in mediaTypeOptions"
                 :key="option.value"
@@ -101,11 +101,12 @@
             <label class="block">
               <span class="mb-1.5 block text-[11px] text-slate-500">Remote URL</span>
               <input
-                v-model.trim="mediaSource"
+                :value="fileName ? '' : mediaSource"
                 type="text"
                 class="field"
                 placeholder="https://example.com/panorama.jpg"
                 spellcheck="false"
+                @input="mediaSource = $event.target.value.trim()"
               />
             </label>
 
@@ -219,7 +220,7 @@ export default {
         {
           value: "fisheye",
           label: "Fisheye",
-          hint: "One full-sphere disk",
+          hint: "One lens disk",
           icon: "lens",
         },
         {

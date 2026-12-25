@@ -19,7 +19,6 @@
               </p>
             </div>
           </div>
-          <span class="chip">v2</span>
         </header>
 
         <main class="grid flex-1 items-center gap-8 py-6 lg:grid-cols-[1.35fr_1fr]">
@@ -77,6 +76,10 @@
               <button class="btn btn-ghost" @click="view = 'lens'">
                 <app-icon name="lens" :size="16" />
                 Calibrate lens
+              </button>
+              <button class="btn btn-ghost" @click="openSample">
+                <app-icon name="sparkles" :size="16" />
+                Try the sample
               </button>
             </div>
             <p v-if="notice" class="mt-3 text-xs text-amber-300">{{ notice }}</p>
@@ -173,7 +176,8 @@
       :media-type="settings.mediaType"
       :lens-type="settings.lensType"
       :source-name="settings.sourceName"
-      :circles="activeCalibration"
+      :circles="isSample ? [] : activeCalibration"
+      :use-saved-lens="!isSample"
       @close="view = 'home'"
       @retry="playerKey += 1"
     />
@@ -208,17 +212,23 @@
 </template>
 
 <script>
+import { defineAsyncComponent } from "vue";
 import AppIcon from "@/components/AppIcon.vue";
-import MediaPlayer from "@/components/MediaPlayer.vue";
-import LensSettings from "@/components/LensSettings.vue";
 import ViewerSettingsPopup from "@/components/ViewerSettingsPopup.vue";
+import { createSampleImage } from "@/lib/sample";
 import { clearPrefs, loadPrefs, savePrefs } from "@/lib/storage";
+
+// Three.js, hls.js and Konva load only when their view opens.
+const MediaPlayer = defineAsyncComponent(() => import("@/components/MediaPlayer.vue"));
+const LensSettings = defineAsyncComponent(() => import("@/components/LensSettings.vue"));
 
 const LENS_LABELS = {
   equirectangular: "Equirectangular",
   fisheye: "Fisheye",
   dualfisheye: "Dual fisheye",
 };
+
+const SAMPLE_NAME = "Built-in sample";
 
 const DEFAULT_SETTINGS = {
   mediaSource: "",
@@ -255,6 +265,10 @@ export default {
         this.calibration.lensType === this.settings.lensType &&
         this.calibration.circles.length > 0
       );
+    },
+    // The sample has a known lens: ignore (and keep) the user's own lens setup.
+    isSample() {
+      return this.settings.sourceName === SAMPLE_NAME;
     },
     initialUrl() {
       const source = this.settings.mediaSource;
@@ -346,7 +360,18 @@ export default {
       this.playerKey += 1;
       this.view = "player";
     },
+    async openSample() {
+      const blob = await createSampleImage();
+      this.confirmViewerSettings({
+        mediaSource: URL.createObjectURL(blob),
+        lensType: "dualfisheye",
+        mediaType: "image",
+        sourceName: SAMPLE_NAME,
+      });
+    },
     applyCalibration({ lensType, circles }) {
+      // The viewer only uses a calibration made for the selected lens type.
+      this.settings.lensType = lensType;
       this.calibration = { lensType, circles };
       this.view = "home";
     },

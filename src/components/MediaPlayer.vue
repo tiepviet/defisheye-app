@@ -170,6 +170,23 @@
             </div>
 
             <div class="mx-1 hidden h-5 w-px bg-white/10 sm:block"></div>
+            <div v-if="isProjected" class="flex items-center gap-2 px-1">
+              <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Lens
+              </span>
+              <input
+                v-model.number="lensFov"
+                type="range"
+                :min="lensFovRange[0]"
+                :max="lensFovRange[1]"
+                step="1"
+                class="slider w-24 sm:w-32"
+                aria-label="Lens field of view"
+              />
+              <span class="w-9 font-mono text-[11px] tabular-nums text-slate-400">
+                {{ lensFov }}°
+              </span>
+            </div>
             <span class="chip font-mono">FOV {{ Math.round(currentFov) }}°</span>
 
             <div class="ml-auto flex items-center gap-1.5">
@@ -263,17 +280,13 @@
 </template>
 
 <script>
-import Hls from "hls.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import AppIcon from "@/components/AppIcon.vue";
-import {
-  DEFAULT_DUAL,
-  DEFAULT_FISHEYE,
-  dualFisheyeUV,
-  fisheyeUV,
-} from "@/lib/projection";
+import { DEFAULT_LENS_FOV } from "@/lib/projection";
+import { buildSphereGeometry } from "@/lib/sphere";
 import { loadPrefs, savePrefs } from "@/lib/storage";
+import { turnCamera } from "@/lib/view";
 
 const FOV_MIN = 45;
 const FOV_MAX = 120;
@@ -281,6 +294,9 @@ const FOV_INITIAL = 90;
 const ZOOM_SENSITIVITY = 0.05;
 const KEY_ROTATION_SPEED = 0.2;
 const MEDIA_TIMEOUT = 20000;
+// OrbitControls needs a non-zero distance; keep the camera at the sphere center.
+const CAMERA_DISTANCE = 0.01;
+const LENS_FOV_RANGE = { fisheye: [120, 360], dualfisheye: [160, 240] };
 
 function loadImage(src) {
   return new Promise((resolve, reject) => {
@@ -333,11 +349,14 @@ export default {
     mediaType: { type: String, required: true },
     sourceName: { type: String, default: "" },
     circles: { type: Array, default: () => [] },
+    useSavedLens: { type: Boolean, default: true },
   },
   emits: ["close", "retry"],
   data() {
-    const prefs = loadPrefs();
+    const prefs = this.useSavedLens ? loadPrefs() : {};
     const storedRoll = Number(prefs.roll);
+    const [fovMin, fovMax] = LENS_FOV_RANGE[this.lensType] || [];
+    const storedLensFov = Number(prefs.lensFov?.[this.lensType]);
     return {
       loading: true,
       error: "",
@@ -347,6 +366,10 @@ export default {
       muted: true,
       currentFov: FOV_INITIAL,
       roll: Number.isFinite(storedRoll) ? Math.min(180, Math.max(-180, storedRoll)) : 0,
+      lensFov:
+        storedLensFov >= fovMin && storedLensFov <= fovMax
+          ? storedLensFov
+          : DEFAULT_LENS_FOV[this.lensType],
       disposed: false,
       pinch: null,
       rafId: null,
@@ -379,6 +402,9 @@ export default {
     isProjected() {
       return this.lensType === "fisheye" || this.lensType === "dualfisheye";
     },
+    lensFovRange() {
+      return LENS_FOV_RANGE[this.lensType];
+    },
     lensLabel() {
       return {
         equirectangular: "Equirectangular",
@@ -401,7 +427,16 @@ export default {
         this.sphereMesh.rotation.z = (value * Math.PI) / 180;
       }
       clearTimeout(this.rollSaveTimer);
+      if (!this.useSavedLens) return;
       this.rollSaveTimer = setTimeout(() => savePrefs({ roll: value }), 200);
+    },
+    lensFov(value) {
+      if (this.sphereMesh) {
+        this.sphereMesh.geometry.dispose();
+        this.sphereMesh.geometry = this.createGeometry();
+      }
+      if (!this.useSavedLens) return;
+      savePrefs({ lensFov: { ...loadPrefs().lensFov, [this.lensType]: value } });
     },
     playing() {
       this.bumpChrome();
@@ -455,13 +490,13 @@ export default {
         0.25,
         100
       );
-      this.camera.position.set(0, 0, 5);
+      this.camera.position.set(0, 0, CAMERA_DISTANCE);
 
       await this.initMedia();
       if (this.disposed) return;
 
       this.sphereMesh = new THREE.Mesh(
-        this.buildSphereGeometry(),
+        this.createGeometry(),
         new THREE.MeshBasicMaterial({
           map: this.texture,
           // Projected modes map UVs directly to world axes, so the camera must
@@ -480,6 +515,7 @@ export default {
       this.controls.enablePan = false;
       this.controls.minPolarAngle = 0.01;
       this.controls.maxPolarAngle = Math.PI - 0.01;
+      this.setFov(this.currentFov);
       this.controls.update();
 
       this.loading = false;
@@ -522,7 +558,10 @@ export default {
       video.addEventListener("volumechange", this.onVolumeChange);
 
       const nativeHls = video.canPlayType("application/vnd.apple.mpegurl");
-      if (this.mediaType === "live" && !nativeHls && Hls.isSupported()) {
+      const Hls =
+        this.mediaType === "live" && !nativeHls ? (await import("hls.js")).default : null;
+      if (this.disposed) return;
+      if (Hls?.isSupported()) {
         this.hls = new Hls();
         this.hls.on(Hls.Events.ERROR, (_event, data) => {
           if (data.fatal) {
@@ -545,42 +584,12 @@ export default {
       this.duration = Number.isFinite(video.duration) ? video.duration : 0;
     },
 
-    buildSphereGeometry() {
-      const geometry = new THREE.SphereGeometry(
-        30,
-        256,
-        128,
-        0,
-        Math.PI * 2,
-        0,
-        Math.PI
-      );
-
-      if (this.isProjected) {
-        const normals = geometry.attributes.normal;
-        const uvs = geometry.attributes.uv;
-        const single = this.circles[0] || DEFAULT_FISHEYE;
-        const front = this.circles[0] || DEFAULT_DUAL.circle1;
-        const back = this.circles[1] || DEFAULT_DUAL.circle2;
-
-        for (let i = 0; i < normals.count; i += 1) {
-          const x = normals.getX(i);
-          const y = normals.getY(i);
-          const z = normals.getZ(i);
-          const [u, v] =
-            this.lensType === "fisheye"
-              ? fisheyeUV(x, y, z, single)
-              : dualFisheyeUV(x, y, z, front, back);
-          uvs.setXY(i, u, v);
-        }
-        uvs.needsUpdate = true;
-      } else {
-        // The default sphere UVs are defined for the outside surface; mirroring
-        // the geometry lets the camera inside see the equirectangular texture.
-        geometry.scale(-1, 1, 1);
-      }
-
-      return geometry;
+    createGeometry() {
+      return buildSphereGeometry({
+        lensType: this.lensType,
+        circles: this.circles,
+        lensFov: this.lensFov,
+      });
     },
 
     animate() {
@@ -595,7 +604,7 @@ export default {
       if (document.hidden) {
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
-      } else if (!this.rafId) {
+      } else if (!this.rafId && !this.loading) {
         this.animate();
       }
     },
@@ -660,6 +669,8 @@ export default {
       this.currentFov = Math.min(Math.max(value, FOV_MIN), FOV_MAX);
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
+      // Negative: the picture follows the pointer, at the same speed at any zoom.
+      if (this.controls) this.controls.rotateSpeed = -this.currentFov / 360;
     },
 
     handleMouseWheel(event) {
@@ -748,20 +759,17 @@ export default {
         return;
       }
 
-      const axis = {
-        ArrowUp: [1, 0, 0, -1],
-        ArrowDown: [1, 0, 0, 1],
-        ArrowLeft: [0, 1, 0, 1],
-        ArrowRight: [0, 1, 0, -1],
+      const turn = {
+        ArrowUp: [0, KEY_ROTATION_SPEED],
+        ArrowDown: [0, -KEY_ROTATION_SPEED],
+        ArrowLeft: [-KEY_ROTATION_SPEED, 0],
+        ArrowRight: [KEY_ROTATION_SPEED, 0],
       }[key];
-      if (!axis) return;
+      if (!turn) return;
 
       event.preventDefault();
       this.bumpChrome();
-      this.camera.position.applyAxisAngle(
-        new THREE.Vector3(axis[0], axis[1], axis[2]),
-        axis[3] * KEY_ROTATION_SPEED
-      );
+      turnCamera(this.camera.position, ...turn);
       this.controls.update();
     },
 

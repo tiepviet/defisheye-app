@@ -35,3 +35,6 @@ temp
 
 # Playwright MCP artifacts
 /.playwright-mcp/
+
+# Local process manager config
+/ecosystem.config.cjs

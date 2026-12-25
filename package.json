@@ -1,31 +1,49 @@
 {
   "name": "defisheye-app",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Local-first browser viewer for 360° photos, videos and HLS streams shot with fisheye or dual-fisheye lenses.",
+  "keywords": [
+    "360",
+    "360-video",
+    "fisheye",
+    "dual-fisheye",
+    "equirectangular",
+    "insta360",
+    "threejs",
+    "webgl",
+    "vue"
+  ],
+  "homepage": "https://defisheye.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tiepviet/defisheye-app.git"
+  },
+  "license": "MIT",
+  "author": "Viet Nguyen",
   "type": "module",
+  "engines": {
+    "node": "^20.19.0 || >=22.12.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
-    "deploy": "vercel deploy --prod --yes --project defisheye --create-if-missing",
-    "deploy:preview": "vercel deploy --yes --project defisheye --create-if-missing"
+    "deploy": "npx vercel deploy --prod --yes --project defisheye --create-if-missing",
+    "deploy:preview": "npx vercel deploy --yes --project defisheye --create-if-missing"
   },
   "dependencies": {
-    "hls.js": "^1.5.8",
-    "konva": "^9.3.6",
-    "three": "^0.163.0",
-    "video.js": "^8.10.0",
-    "vue": "^3.4.21"
+    "hls.js": "^1.7.5",
+    "konva": "^10.14.0",
+    "three": "^0.188.0",
+    "vue": "^3.5.48"
   },
   "devDependencies": {
-    "@types/three": "^0.163.0",
-    "@vitejs/plugin-vue": "^5.0.4",
-    "autoprefixer": "^10.4.19",
-    "postcss": "^8.4.38",
-    "sass": "^1.75.0",
-    "tailwindcss": "^3.4.3",
-    "vercel": "^65.2.0",
-    "vite": "^5.2.0"
+    "@vitejs/plugin-vue": "^6.1.2",
+    "autoprefixer": "^10.7.1",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^3.4.19",
+    "vite": "^8.4.6"
   }
 }

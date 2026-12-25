@@ -97,7 +97,7 @@
       <aside class="space-y-3">
         <div class="panel p-4">
           <h2 class="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">Mode</h2>
-          <div class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Calibration mode">
+          <div class="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Calibration mode">
             <button
               type="button"
               class="seg"
@@ -226,7 +226,11 @@ export default {
       this.buildStage(this.imageElement);
     },
   },
+  mounted() {
+    window.addEventListener("resize", this.onResize);
+  },
   beforeUnmount() {
+    window.removeEventListener("resize", this.onResize);
     this.destroyStage();
     this.revokeUrl();
   },
@@ -252,7 +256,8 @@ export default {
       this.error = "";
       this.revokeUrl();
       this.objectUrl = URL.createObjectURL(file);
-      this.savedCircles = [];
+      // The first frame opens with the saved calibration; later ones start over.
+      if (this.imageElement) this.savedCircles = [];
       this.loadImage(this.objectUrl);
     },
     loadImage(src) {
@@ -269,6 +274,11 @@ export default {
         this.imageElement = null;
       };
       image.src = src;
+    },
+    onResize() {
+      if (!this.imageReady) return;
+      this.savedCircles = this.circleInfo;
+      this.buildStage(this.imageElement);
     },
     buildStage(image) {
       this.destroyStage();
@@ -449,7 +459,8 @@ export default {
     },
     updateCircle(index, field, event) {
       const node = this.nodes[index];
-      const value = Number(event.target.value);
+      // Fields are in image pixels, the Konva stage is scaled to fit the page.
+      const value = Number(event.target.value) * this.scale;
       if (!node || !Number.isFinite(value)) return;
 
       if (field === "r") {

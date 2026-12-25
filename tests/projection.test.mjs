@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   DEFAULT_DUAL,
   DEFAULT_FISHEYE,
+  dualFisheyeDirection,
   dualFisheyeUV,
   fisheyeUV,
   normalizeCircle,
@@ -101,4 +102,28 @@ test("dual fisheye: UV radius scales with the polar angle", () => {
   const [u, v] = dualFisheyeUV(0, d, -d, c1, c2);
   near(u, 0.25);
   near(v, 0.5 + 0.2);
+});
+
+test("dual fisheye: direction and UV are inverse of each other", () => {
+  const { circle1, circle2 } = DEFAULT_DUAL;
+  for (const front of [true, false]) {
+    const circle = front ? circle1 : circle2;
+    for (const [dx, dy] of [[0, 0], [0.3, -0.6], [-0.7, 0.2]]) {
+      const [u, v] = dualFisheyeUV(
+        ...dualFisheyeDirection(dx, dy, front),
+        circle1,
+        circle2,
+        { front }
+      );
+      near(u, circle.x + dx * circle.rx);
+      near(v, 1 - circle.y + dy * circle.ry);
+    }
+  }
+  assert.equal(dualFisheyeDirection(0.8, 0.8, true), null);
+});
+
+test("fisheye: a 180° lens puts the horizon on the disk rim", () => {
+  const [u, v] = fisheyeUV(1, 0, 0, DEFAULT_FISHEYE, 180);
+  near(u, 0.5 - DEFAULT_FISHEYE.rx);
+  near(v, 0.5);
 });

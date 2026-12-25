@@ -6,7 +6,8 @@
  * The lens disk is the only bright region inside the black frame, so its
  * bounding box is a square whose side is the disk diameter. This is robust for
  * both padded exports and disks that touch the frame edge (where a circle fit
- * would be biased by the clipped border). Each result carries the `region`
+ * would be biased by the clipped border). Rows and columns with only a few
+ * bright pixels (sensor noise, dust) are ignored. Each result carries the `region`
  * index so callers can map it back to the correct lens.
  *
  * Returns [{ x, y, r, confidence, region }] in source-image pixels.
@@ -16,25 +17,28 @@ const luminance = (data, index) =>
   0.2126 * data[index] + 0.7152 * data[index + 1] + 0.0722 * data[index + 2];
 
 function detectRegion(data, width, height, x0, regionWidth, threshold) {
-  let minX = Infinity;
-  let maxX = -1;
-  let minY = Infinity;
-  let maxY = -1;
+  const columns = new Uint32Array(regionWidth);
+  const rows = new Uint32Array(height);
   let count = 0;
 
   for (let y = 0; y < height; y += 1) {
     for (let x = x0; x < x0 + regionWidth; x += 1) {
       if (luminance(data, (y * width + x) * 4) > threshold) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
+        columns[x - x0] += 1;
+        rows[y] += 1;
         count += 1;
       }
     }
   }
 
   if (count < Math.max(32, regionWidth * height * 0.005)) return null;
+
+  const minBright = Math.max(2, Math.min(regionWidth, height) * 0.02);
+  const isLens = (bright) => bright >= minBright;
+  const minX = x0 + columns.findIndex(isLens);
+  const maxX = x0 + columns.findLastIndex(isLens);
+  const minY = rows.findIndex(isLens);
+  const maxY = rows.findLastIndex(isLens);
 
   const boxWidth = maxX - minX + 1;
   const boxHeight = maxY - minY + 1;

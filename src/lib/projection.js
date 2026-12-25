@@ -21,14 +21,17 @@ export const DEFAULT_DUAL = {
   circle2: { x: 0.75, y: 0.5, rx: 0.249, ry: 0.498 },
 };
 
+// Degrees covered by one lens disk, from rim to rim.
+export const DEFAULT_LENS_FOV = { fisheye: 360, dualfisheye: 180 };
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 /**
- * Full-sphere fisheye: the +Y pole sits at the disk center and the -Y pole on
- * the disk rim. r = polar angle / PI  (0 at +Y, 1 at -Y).
+ * Single fisheye: the +Y pole sits at the disk center. With the default 360°
+ * lens the -Y pole is on the disk rim. r = polar angle / (fov / 2).
  */
-export function fisheyeUV(x, y, z, circle) {
-  const r = Math.acos(clamp(y, -1, 1)) / Math.PI;
+export function fisheyeUV(x, y, z, circle, fov = DEFAULT_LENS_FOV.fisheye) {
+  const r = Math.acos(clamp(y, -1, 1)) / ((fov * Math.PI) / 360);
   const theta = Math.atan2(z, x);
   return [
     circle.x - circle.rx * r * Math.cos(theta),
@@ -41,18 +44,33 @@ export function fisheyeUV(x, y, z, circle) {
  * hemisphere (+Z) into circle2. The camera looks down -Z, so the center of the
  * screen samples the center of the front lens and the seam is the great circle
  * z = 0. Each disk uses an equidistant projection:
- * UV radius = polar angle / (PI / 2).
+ * UV radius = polar angle / (fov / 2). `front` picks the lens explicitly for
+ * points on the seam, which belong to both disks.
  */
-export function dualFisheyeUV(x, y, z, circle1, circle2) {
-  const front = z <= 0;
+export function dualFisheyeUV(x, y, z, circle1, circle2, options = {}) {
+  const { front = z <= 0, fov = DEFAULT_LENS_FOV.dualfisheye } = options;
   const circle = front ? circle1 : circle2;
   const rho = Math.sqrt(x * x + y * y);
   const polar = Math.acos(clamp(front ? -z : z, -1, 1));
-  const correction = rho === 0 ? 1 : (polar / rho) * (2 / Math.PI);
+  const correction = rho === 0 ? 1 : (polar / rho) * (360 / (fov * Math.PI));
   return [
     (front ? x : -x) * circle.rx * correction + circle.x,
     (1 - circle.y) + y * circle.ry * correction,
   ];
+}
+
+/**
+ * Inverse of dualFisheyeUV: the unit direction seen at (dx, dy) inside a lens
+ * disk, where dx/dy are offsets from the disk center in disk radii (dy grows
+ * up). Returns null outside the disk.
+ */
+export function dualFisheyeDirection(dx, dy, front) {
+  const rho = Math.hypot(dx, dy);
+  if (rho > 1) return null;
+  const polar = (rho * Math.PI) / 2;
+  const scale = rho === 0 ? 0 : Math.sin(polar) / rho;
+  const z = Math.cos(polar);
+  return front ? [dx * scale, dy * scale, -z] : [-dx * scale, dy * scale, z];
 }
 
 /** Convert a circle from image pixels to the normalized projection format. */
